@@ -84,3 +84,23 @@ export function formatISTTime(iso?: string | null): string {
     hour12: true,
   }).format(d);
 }
+
+/** Add (or subtract) whole days to a YYYY-MM-DD key. Timezone-safe (pure calendar math). */
+export function addDaysKey(key: string, days: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** "Thu, 17 Dec 2026" for a YYYY-MM-DD key. */
+export function formatDateKey(key: string): string {
+  if (!key) return "—";
+  const [y, m, d] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}

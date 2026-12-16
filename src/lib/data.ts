@@ -205,3 +205,16 @@ export async function serveMeal(rawEmpId: string, dateKey: string): Promise<Serv
   }
   return { outcome: "success", message: "Meal marked Served!", employee: emp, booking: updated[0] as Booking };
 }
+
+/** Look up a signed-in user by email (case-insensitive). */
+export async function findAppUser(email: string): Promise<AppRole | null> {
+  const clean = email.trim().replace(/[%_\\]/g, (c) => "\\" + c);
+  const { data, error } = await supabase()
+    .from("app_roles")
+    .select("id, user_email, full_name, role")
+    .ilike("user_email", clean)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as AppRole) ?? null;
+}

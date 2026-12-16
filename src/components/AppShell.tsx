@@ -10,6 +10,8 @@ import {
   Info,
   LayoutDashboard,
   Lock,
+  LogIn,
+  LogOut,
   Menu,
   ScanLine,
   ShieldCheck,
@@ -24,9 +26,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApp, type CutoffMode, type ToastTone } from "@/lib/app-context";
 import { defaultHrefForRole, tabForPath, tabsForRole, type TabId } from "@/lib/nav";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { errMsg, isSupabaseConfigured } from "@/lib/supabase";
 import type { Role } from "@/lib/types";
-import { cn } from "./ui";
+import { Button, cn, inputClass } from "./ui";
 
 const TAB_ICONS: Record<TabId, LucideIcon> = {
   roster: Users,
@@ -43,9 +45,27 @@ const ROLE_ICONS: Record<Role, LucideIcon> = {
 
 // ====================================================================== Shell
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { ready, user } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => setMobileOpen(false), [pathname]);
+
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="min-h-screen bg-canvas px-4 py-10">
+        <SetupNotice />
+      </div>
+    );
+  }
+  if (!ready) return <div className="min-h-screen bg-canvas" />;
+  if (!user) {
+    return (
+      <>
+        <SignInScreen />
+        <Toaster />
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-canvas">
@@ -67,7 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onMenu={() => setMobileOpen(true)} />
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {isSupabaseConfigured ? <RoleGate>{children}</RoleGate> : <SetupNotice />}
+          <RoleGate>{children}</RoleGate>
         </main>
       </div>
       <Toaster />
@@ -75,20 +95,95 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+// ================================================================== Sign in
+function SignInScreen() {
+  const { signIn } = useApp();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await signIn(email);
+      router.replace("/");
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen">
+      <div className="hidden w-[420px] shrink-0 flex-col justify-between bg-sidebar p-10 text-white lg:flex">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
+            <UtensilsCrossed className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-lg font-bold tracking-tight">NimbleBites</p>
+            <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-400">Night &amp; Mid-Shift Meals</p>
+          </div>
+        </div>
+        <div>
+          <p className="text-2xl font-semibold leading-snug">Book the plates you need. Serve every plate you book.</p>
+          <ul className="mt-6 space-y-3 text-sm text-zinc-300">
+            <li className="flex gap-2"><CalendarCheck className="h-4 w-4 text-violet-300" /> Supervisors book before 3:00 PM IST</li>
+            <li className="flex gap-2"><ScanLine className="h-4 w-4 text-violet-300" /> Cafeteria verifies by Employee ID</li>
+            <li className="flex gap-2"><LayoutDashboard className="h-4 w-4 text-violet-300" /> Admin tracks food waste daily</li>
+          </ul>
+        </div>
+        <p className="text-xs text-zinc-500">Office cafeteria meal automation</p>
+      </div>
+
+      <div className="flex flex-1 items-center justify-center bg-canvas px-4">
+        <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-line bg-white p-8">
+          <div className="mb-6 flex items-center gap-2 lg:hidden">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white">
+              <UtensilsCrossed className="h-5 w-5" />
+            </div>
+            <p className="text-lg font-bold">NimbleBites</p>
+          </div>
+          <h1 className="text-xl font-semibold text-zinc-900">Sign in</h1>
+          <p className="mt-1 text-sm text-slate-500">Use your work email. You&apos;ll see the screens for your role.</p>
+          <label className="mt-6 block">
+            <span className="mb-1 block text-xs font-medium text-slate-600">Work email</span>
+            <input
+              type="email"
+              autoFocus
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@company.com"
+              className={inputClass}
+            />
+          </label>
+          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+          <Button type="submit" className="mt-5 w-full" size="lg" loading={loading} disabled={!email.trim()} icon={LogIn}>
+            Sign in
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // ==================================================================== Sidebar
 function Sidebar({ onClose }: { onClose?: () => void }) {
-  const { persona, personas, setPersonaEmail } = useApp();
+  const { persona, signOut } = useApp();
   const pathname = usePathname();
   const router = useRouter();
   const tabs = tabsForRole(persona.role);
+  const RoleIcon = ROLE_ICONS[persona.role];
 
-  const switchPersona = (email: string) => {
-    const next = personas.find((p) => p.email === email);
-    setPersonaEmail(email);
-    if (next) {
-      const allowed = tabsForRole(next.role).some((t) => pathname.startsWith(t.href));
-      if (!allowed) router.push(defaultHrefForRole(next.role));
-    }
+  const doSignOut = () => {
+    signOut();
+    router.replace("/");
   };
 
   return (
@@ -111,7 +206,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         )}
       </div>
 
-      {/* Nav */}
+      {/* Nav — only the tabs this role may use */}
       <nav className="flex-1 space-y-1 px-3">
         <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Workspace</p>
         {tabs.map((t) => {
@@ -133,37 +228,24 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         })}
       </nav>
 
-      {/* Demo persona switcher */}
+      {/* Signed-in user */}
       <div className="m-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Demo Persona</p>
-          <span className="rounded bg-warning/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300">
-            No password
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold">
+            {(persona.name || persona.email).charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium">{persona.name}</p>
+            <p className="truncate text-[10px] text-zinc-400">{persona.email}</p>
+          </div>
         </div>
-        <div className="space-y-1">
-          {personas.map((p) => {
-            const Icon = ROLE_ICONS[p.role];
-            const active = p.email === persona.email;
-            return (
-              <button
-                key={p.email}
-                onClick={() => switchPersona(p.email)}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
-                  active ? "bg-primary text-white" : "text-white/80 hover:bg-white/10"
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium">{p.name}</span>
-                  <span className={cn("block truncate text-[10px]", active ? "text-violet-200" : "text-zinc-500")}>
-                    {p.email}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+        <div className="mt-3 flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-violet-200">
+            <RoleIcon className="h-3 w-3" /> {persona.role}
+          </span>
+          <button onClick={doSignOut} className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white">
+            <LogOut className="h-3.5 w-3.5" /> Sign out
+          </button>
         </div>
       </div>
     </div>
@@ -211,7 +293,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           </span>
         </div>
 
-        {/* Demo cutoff simulator */}
+        {/* Demo cutoff simulator — Admin only */}
+        {persona.role === "Admin" && (
         <div className="flex items-center gap-2">
           <span className="hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 xl:inline">
             Cutoff Simulator
@@ -233,6 +316,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             ))}
           </div>
         </div>
+        )}
 
         <div className="hidden items-center gap-2 rounded-lg bg-primary-soft px-2.5 py-1.5 text-xs font-semibold text-violet-700 md:flex">
           <RoleIcon className="h-3.5 w-3.5" />

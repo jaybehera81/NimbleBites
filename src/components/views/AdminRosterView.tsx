@@ -1,9 +1,10 @@
 "use client";
 
-import { FileSpreadsheet, Pencil, RefreshCw, RotateCcw, Save, Search, UserPlus, Users, UserX, X } from "lucide-react";
+import { FileDown, FileSpreadsheet, Pencil, RefreshCw, RotateCcw, Save, Search, UserPlus, Users, UserX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@/lib/app-context";
 import { fetchRoster, setEmploymentStatus, upsertEmployee } from "@/lib/data";
+import { exportRosterXlsx } from "@/lib/export";
 import { errMsg } from "@/lib/supabase";
 import { SHIFTS, type Employee, type EmploymentStatus, type ShiftType } from "@/lib/types";
 import { ExcelImportModal } from "../ExcelImportModal";
@@ -31,6 +32,19 @@ export function AdminRosterView() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [importOpen, setImportOpen] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const doExport = async () => {
+    setExporting(true);
+    try {
+      await exportRosterXlsx(roster, dateKey);
+      toast("success", "Roster downloaded", `${roster.length} employees`);
+    } catch (e) {
+      toast("danger", "Export failed", errMsg(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -177,9 +191,16 @@ export function AdminRosterView() {
           subtitle="Saving an existing Emp ID updates it. Change the supervisor to reassign."
           icon={UserPlus}
           actions={
-            <Button variant="secondary" icon={FileSpreadsheet} onClick={() => setImportOpen(true)} disabled={!isAdmin}>
-              Import from Excel
-            </Button>
+            isAdmin && (
+              <>
+                <Button variant="secondary" icon={FileDown} onClick={doExport} loading={exporting} disabled={loading || !roster.length}>
+                  Export roster
+                </Button>
+                <Button variant="primary" icon={FileSpreadsheet} onClick={() => setImportOpen(true)}>
+                  Import from Excel
+                </Button>
+              </>
+            )
           }
         />
         <form onSubmit={save} className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-6">

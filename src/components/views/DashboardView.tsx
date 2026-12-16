@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  CalendarDays,
   CircleCheck,
+  FileDown,
   CircleSlash,
   IndianRupee,
   LayoutDashboard,
@@ -13,7 +15,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@/lib/app-context";
 import { fetchBookings, fetchRoster } from "@/lib/data";
-import { formatISTTime } from "@/lib/ist";
+import { exportBookingsXlsx } from "@/lib/export";
+import { addDaysKey, formatDateKey, formatISTTime } from "@/lib/ist";
 import { errMsg } from "@/lib/supabase";
 import { PLATE_COST_INR, type Booking, type Employee } from "@/lib/types";
 import { EmailPreviewModal } from "../EmailPreviewModal";
@@ -23,7 +26,13 @@ type Filter = "all" | "served" | "unavailed";
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 export function DashboardView() {
-  const { persona, dateKey, toast } = useApp();
+  const { persona, dateKey: todayKey, toast } = useApp();
+  const [dateKey, setDateKey] = useState(todayKey);
+  useEffect(() => {
+    if (todayKey && !dateKey) setDateKey(todayKey);
+  }, [todayKey, dateKey]);
+  const isFuture = !!todayKey && dateKey > todayKey;
+  const [exporting, setExporting] = useState(false);
   const role = persona.role;
   const isAdmin = role === "Admin";
   // Supervisor: strictly their own team. Admin & Cafeteria: everyone.
@@ -69,17 +78,30 @@ export function DashboardView() {
   const shiftById = useMemo(() => new Map(roster.map((e) => [e.emp_id, e.shift_type])), [roster]);
   const booked = useMemo(() => bookings.filter((b) => b.booked), [bookings]);
   const served = booked.filter((b) => b.served).length;
-  const unavailed = booked.length - served;
+  // For future dates nobody has "missed" a meal yet.
+  const unavailed = isFuture ? 0 : booked.length - served;
+
+  const doExport = async () => {
+    setExporting(true);
+    try {
+      await exportBookingsXlsx(dateKey, bookings, roster, todayKey);
+      toast("success", "Excel downloaded", `NimbleBites_Bookings_${dateKey}.xlsx`);
+    } catch (e) {
+      toast("danger", "Export failed", errMsg(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return booked.filter((b) => {
       if (filter === "served" && !b.served) return false;
-      if (filter === "unavailed" && b.served) return false;
+      if (filter === "unavailed" && (b.served || isFuture)) return false;
       if (!q) return true;
       return [b.emp_id, b.employee_name, b.department].some((v) => v.toLowerCase().includes(q));
     });
-  }, [booked, filter, query]);
+  }, [booked, filter, query, isFuture]);
 
   const scopeLabel =
     role === "Supervisor" ? `Your team only · ${persona.email}` : role === "Cafeteria" ? "All employees · Cafeteria view" : "All employees · Admin view";
@@ -89,12 +111,32 @@ export function DashboardView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <Badge tone={role === "Supervisor" ? "info" : "primary"}>{scopeLabel}</Badge>
-          <span>Date {dateKey} (IST)</span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-lg border border-line bg-white px-2 py-1">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            <input
+              type="date"
+              value={dateKey}
+              max={todayKey ? addDaysKey(todayKey, 7) : undefined}
+              onChange={(e) => e.target.value && setDateKey(e.target.value)}
+              className="border-0 bg-transparent text-sm text-zinc-800 focus:outline-none"
+              aria-label="Dashboard date"
+            />
+            {dateKey !== todayKey && (
+              <button onClick={() => setDateKey(todayKey)} className="text-xs font-medium text-primary hover:underline">
+                Today
+              </button>
+            )}
+          </div>
           <Button variant="secondary" icon={RefreshCw} onClick={() => load(true)} loading={refreshing}>
             Refresh
           </Button>
+          {isAdmin && (
+            <Button variant="secondary" icon={FileDown} onClick={doExport} loading={exporting} disabled={loading}>
+              Export Excel
+            </Button>
+          )}
           {isAdmin && (
             <Button variant="primary" icon={Mail} onClick={() => setEmailOpen(true)} disabled={loading}>
               Preview Automated Emails
@@ -106,16 +148,16 @@ export function DashboardView() {
       {error && <ErrorBanner message={error} onRetry={() => load()} />}
 
       <div className={cn("grid gap-4 sm:grid-cols-2", isAdmin ? "xl:grid-cols-4" : "xl:grid-cols-3")}>
-        <KpiCard label="Booked Today" value={booked.length} icon={UtensilsCrossed} tone="primary" loading={loading} hint="Total plates" />
+        <KpiCard label={dateKey === todayKey ? "Booked Today" : "Booked"} value={booked.length} icon={UtensilsCrossed} tone="primary" loading={loading} hint="Total plates" />
         <KpiCard
-          label="Served Today"
+          label={dateKey === todayKey ? "Served Today" : "Served"}
           value={served}
           icon={CircleCheck}
           tone="success"
           loading={loading}
           hint={booked.length ? `${Math.round((served / booked.length) * 100)}% availed` : "—"}
         />
-        <KpiCard label="Did Not Avail Food" value={unavailed} icon={CircleSlash} tone="warning" loading={loading} hint="Booked but not served" />
+        <KpiCard label="Did Not Avail Food" value={unavailed} icon={CircleSlash} tone="warning" loading={loading} hint={isFuture ? "Upcoming date" : "Booked but not served"} />
         {/* Food waste is an Admin-only metric — never rendered for Supervisor or Cafeteria. */}
         {isAdmin && (
           <KpiCard
@@ -131,7 +173,7 @@ export function DashboardView() {
 
       <Card>
         <CardHeader
-          title="Today's Bookings"
+          title={dateKey === todayKey ? "Today's Bookings" : `Bookings · ${formatDateKey(dateKey)}`}
           subtitle={`${rows.length} of ${booked.length} shown · auto-refreshes every 30s`}
           icon={LayoutDashboard}
           actions={
@@ -200,6 +242,8 @@ export function DashboardView() {
                       <td className={td}>
                         {b.served ? (
                           <Badge tone="success" dot>Served</Badge>
+                        ) : isFuture ? (
+                          <Badge tone="primary" dot>Booked</Badge>
                         ) : (
                           <Badge tone="warning" dot>Did Not Avail Food</Badge>
                         )}

@@ -1,35 +1,53 @@
 "use client";
 
-import { CalendarCheck, CalendarPlus, CalendarX, Clock, Lock, RefreshCw, Search, ShieldCheck, Unlock, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarCheck, CalendarDays, CalendarPlus, CalendarX, Clock, Lock, RefreshCw, Search, ShieldCheck, Unlock, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/lib/app-context";
 import { fetchBookings, fetchRoster, setBooking } from "@/lib/data";
-import { timeToCutoff } from "@/lib/ist";
+import { addDaysKey, formatDateKey, timeToCutoff } from "@/lib/ist";
 import { errMsg } from "@/lib/supabase";
 import type { Booking, Employee } from "@/lib/types";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorBanner, KpiCard, SkeletonRows, cn, inputClass, td, th } from "../ui";
 
+/** How many days ahead a booking can be made. */
+const MAX_DAYS_AHEAD = 7;
+
 export function SupervisorBookingView() {
-  const { persona, dateKey, ist, isAfterCutoff, canEditBookings, cutoffMode, toast } = useApp();
+  const { persona, dateKey: todayKey, ist, isAfterCutoff, canEditDate, cutoffMode, toast } = useApp();
   const isAdmin = persona.role === "Admin";
   const scopeEmail = isAdmin ? undefined : persona.email;
 
+  const [bookingDate, setBookingDate] = useState(todayKey);
   const [team, setTeam] = useState<Employee[]>([]);
   const [bookings, setBookings] = useState<Record<string, Booking>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Set<string>>(new Set());
-  const [bulkLoading, setBulkLoading] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<"book" | "cancel" | null>(null);
   const [query, setQuery] = useState("");
+  const headerBox = useRef<HTMLInputElement>(null);
+
+  // Follow "today" once the clock is ready (and across midnight).
+  useEffect(() => {
+    if (todayKey && (!bookingDate || bookingDate < todayKey)) setBookingDate(todayKey);
+  }, [todayKey, bookingDate]);
+
+  const isToday = bookingDate === todayKey;
+  const tomorrowKey = todayKey ? addDaysKey(todayKey, 1) : "";
+  const maxKey = todayKey ? addDaysKey(todayKey, MAX_DAYS_AHEAD) : "";
+  const canEdit = canEditDate(bookingDate);
+  const dayLocked = isToday && isAfterCutoff; // cutoff only applies to the current day
 
   const load = useCallback(async () => {
-    if (!dateKey) return;
+    if (!bookingDate) return;
     setLoading(true);
     setError(null);
+    setSelected(new Set());
     try {
       const [roster, booked] = await Promise.all([
         fetchRoster({ supervisorEmail: scopeEmail, activeOnly: true }),
-        fetchBookings(dateKey, { supervisorEmail: scopeEmail }),
+        fetchBookings(bookingDate, { supervisorEmail: scopeEmail }),
       ]);
       setTeam(roster);
       setBookings(Object.fromEntries(booked.map((b) => [b.emp_id, b])));
@@ -38,7 +56,7 @@ export function SupervisorBookingView() {
     } finally {
       setLoading(false);
     }
-  }, [dateKey, scopeEmail]);
+  }, [bookingDate, scopeEmail]);
 
   useEffect(() => {
     load();
@@ -50,100 +68,157 @@ export function SupervisorBookingView() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return team;
-    return team.filter((e) =>
-      [e.emp_id, e.full_name, e.department, e.supervisor_email].some((v) => v.toLowerCase().includes(q))
-    );
+    return team.filter((e) => [e.emp_id, e.full_name, e.department, e.supervisor_email].some((v) => v.toLowerCase().includes(q)));
   }, [team, query]);
 
-  const markPending = (id: string, on: boolean) =>
-    setPending((s) => {
+  // Rows that can be ticked: not already served.
+  const selectable = useMemo(() => filtered.filter((e) => !bookings[e.emp_id]?.served), [filtered, bookings]);
+  const selectedVisible = selectable.filter((e) => selected.has(e.emp_id));
+  const allChecked = selectable.length > 0 && selectedVisible.length === selectable.length;
+  const someChecked = selectedVisible.length > 0 && !allChecked;
+  const toBook = selectedVisible.filter((e) => !bookings[e.emp_id]?.booked);
+  const toCancel = selectedVisible.filter((e) => bookings[e.emp_id]?.booked);
+
+  useEffect(() => {
+    if (headerBox.current) headerBox.current.indeterminate = someChecked;
+  }, [someChecked]);
+
+  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(selectable.map((e) => e.emp_id)));
+  const toggleOne = (id: string) =>
+    setSelected((s) => {
       const n = new Set(s);
-      if (on) n.add(id);
-      else n.delete(id);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
       return n;
     });
 
+  const markPending = (ids: string[], on: boolean) =>
+    setPending((s) => {
+      const n = new Set(s);
+      ids.forEach((id) => (on ? n.add(id) : n.delete(id)));
+      return n;
+    });
+
+  const lockedToast = () => toast("danger", "Booking locked", "The 3:00 PM IST cutoff has passed for today. Only Admin can override.");
+
   const toggle = async (emp: Employee) => {
-    if (!canEditBookings) {
-      toast("danger", "Booking locked", "The 3:00 PM IST cutoff has passed. Only Admin can override.");
-      return;
-    }
+    if (!canEdit) return lockedToast();
     const current = bookings[emp.emp_id];
     const nextBooked = !current?.booked;
     if (!nextBooked && current?.served) {
       toast("warning", "Cannot cancel", `${emp.full_name}'s meal has already been served.`);
       return;
     }
-    markPending(emp.emp_id, true);
+    markPending([emp.emp_id], true);
     try {
-      const saved = await setBooking(emp, dateKey, nextBooked);
+      const saved = await setBooking(emp, bookingDate, nextBooked);
       setBookings((b) => ({ ...b, [emp.emp_id]: saved }));
-      toast(nextBooked ? "success" : "info", nextBooked ? "Meal booked" : "Meal cancelled", `${emp.full_name} (${emp.emp_id})`);
+      toast(nextBooked ? "success" : "info", nextBooked ? "Meal booked" : "Meal cancelled", `${emp.full_name} · ${formatDateKey(bookingDate)}`);
     } catch (e) {
       toast("danger", "Could not update booking", errMsg(e));
     } finally {
-      markPending(emp.emp_id, false);
+      markPending([emp.emp_id], false);
     }
   };
 
-  const bookAll = async () => {
-    if (!canEditBookings) return;
-    const targets = filtered.filter((e) => !bookings[e.emp_id]?.booked);
+  const applyBulk = async (mode: "book" | "cancel") => {
+    if (!canEdit) return lockedToast();
+    const targets = mode === "book" ? toBook : toCancel;
     if (!targets.length) return;
-    setBulkLoading(true);
-    targets.forEach((e) => markPending(e.emp_id, true));
+    setBulk(mode);
+    markPending(
+      targets.map((e) => e.emp_id),
+      true
+    );
     let ok = 0;
     let fail = 0;
-    await Promise.all(
-      targets.map(async (emp) => {
-        try {
-          const saved = await setBooking(emp, dateKey, true);
-          setBookings((b) => ({ ...b, [emp.emp_id]: saved }));
-          ok++;
-        } catch {
-          fail++;
-        } finally {
-          markPending(emp.emp_id, false);
-        }
-      })
-    );
-    setBulkLoading(false);
-    if (fail) toast("warning", `Booked ${ok}, ${fail} failed`, "Retry the remaining rows.");
-    else toast("success", `Booked ${ok} meals`);
+    // Small batches keep it fast without flooding Supabase.
+    for (let i = 0; i < targets.length; i += 10) {
+      await Promise.all(
+        targets.slice(i, i + 10).map(async (emp) => {
+          try {
+            const saved = await setBooking(emp, bookingDate, mode === "book");
+            setBookings((b) => ({ ...b, [emp.emp_id]: saved }));
+            ok++;
+          } catch {
+            fail++;
+          } finally {
+            markPending([emp.emp_id], false);
+          }
+        })
+      );
+    }
+    setBulk(null);
+    setSelected(new Set());
+    const verb = mode === "book" ? "Booked" : "Cancelled";
+    if (fail) toast("warning", `${verb} ${ok}, ${fail} failed`, "Select the remaining rows and try again.");
+    else toast("success", `${verb} ${ok} meal${ok === 1 ? "" : "s"}`, formatDateKey(bookingDate));
   };
 
   const countdown = ist ? timeToCutoff(ist) : null;
-  const pendingToBook = filtered.filter((e) => !bookings[e.emp_id]?.booked).length;
 
   return (
     <div className="space-y-6">
+      {/* Date picker */}
+      <Card className="flex flex-wrap items-center gap-3 px-5 py-4">
+        <CalendarDays className="h-5 w-5 text-primary" />
+        <span className="text-sm font-medium text-zinc-800">Booking for</span>
+        <div className="flex rounded-lg border border-line bg-canvas p-0.5">
+          {[
+            [todayKey, "Today"],
+            [tomorrowKey, "Tomorrow"],
+          ].map(([key, label]) => (
+            <button
+              key={label}
+              onClick={() => setBookingDate(key)}
+              className={cn(
+                "rounded-md px-3 py-1 text-xs font-medium",
+                bookingDate === key ? "bg-white text-primary shadow-sm ring-1 ring-line" : "text-slate-500 hover:text-zinc-800"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <input
+          type="date"
+          value={bookingDate}
+          min={todayKey}
+          max={maxKey}
+          onChange={(e) => e.target.value && setBookingDate(e.target.value)}
+          className={cn(inputClass, "w-auto")}
+          aria-label="Booking date"
+        />
+        <span className="text-sm font-semibold text-zinc-900">{formatDateKey(bookingDate)}</span>
+        <span className="text-xs text-slate-400">Up to {MAX_DAYS_AHEAD} days ahead</span>
+      </Card>
+
       {/* Cutoff banner */}
       <div
         className={cn(
           "flex flex-wrap items-center gap-4 rounded-xl border px-5 py-4",
-          isAfterCutoff ? "border-rose-200 bg-danger-soft" : "border-emerald-200 bg-success-soft"
+          dayLocked ? "border-rose-200 bg-danger-soft" : "border-emerald-200 bg-success-soft"
         )}
       >
-        <div
-          className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-full text-white",
-            isAfterCutoff ? "bg-danger" : "bg-success"
-          )}
-        >
-          {isAfterCutoff ? <Lock className="h-5 w-5" /> : <Unlock className="h-5 w-5" />}
+        <div className={cn("flex h-10 w-10 items-center justify-center rounded-full text-white", dayLocked ? "bg-danger" : "bg-success")}>
+          {dayLocked ? <Lock className="h-5 w-5" /> : <Unlock className="h-5 w-5" />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className={cn("text-sm font-semibold", isAfterCutoff ? "text-rose-800" : "text-emerald-800")}>
-            {isAfterCutoff ? "Booking Locked — 3:00 PM IST cutoff has passed" : "Booking Open — closes at 3:00 PM IST"}
+          <p className={cn("text-sm font-semibold", dayLocked ? "text-rose-800" : "text-emerald-800")}>
+            {dayLocked
+              ? "Booking Locked — 3:00 PM IST cutoff has passed for today"
+              : isToday
+                ? "Booking Open — closes at 3:00 PM IST today"
+                : `Advance booking Open for ${formatDateKey(bookingDate)} — closes 3:00 PM IST that day`}
           </p>
-          <p className={cn("text-xs", isAfterCutoff ? "text-rose-700" : "text-emerald-700")}>
+          <p className={cn("text-xs", dayLocked ? "text-rose-700" : "text-emerald-700")}>
             <Clock className="mr-1 inline h-3 w-3" />
-            {ist ? `${ist.dateLabel} · ${ist.timeLabel} IST` : "—"}
-            {!isAfterCutoff && countdown && cutoffMode === "auto" && ` · ${countdown} left`}
-            {cutoffMode !== "auto" && " · Simulated by Demo Cutoff Simulator"}
+            Now {ist ? `${ist.dateLabel} · ${ist.timeLabel} IST` : "—"}
+            {isToday && !dayLocked && countdown && cutoffMode === "auto" && ` · ${countdown} left`}
+            {isToday && cutoffMode !== "auto" && " · Simulated by Demo Cutoff Simulator"}
           </p>
         </div>
-        {isAdmin && isAfterCutoff && (
+        {isAdmin && dayLocked && (
           <Badge tone="primary">
             <ShieldCheck className="h-3 w-3" /> Admin override active
           </Badge>
@@ -161,12 +236,12 @@ export function SupervisorBookingView() {
           hint={isAdmin ? "All supervisors" : persona.email}
         />
         <KpiCard
-          label="Booked Today"
+          label={isToday ? "Booked Today" : "Booked"}
           value={bookedCount}
           icon={CalendarCheck}
           tone="primary"
           loading={loading}
-          hint={team.length ? `${Math.round((bookedCount / team.length) * 100)}% of active` : "—"}
+          hint={team.length ? `${Math.round((bookedCount / team.length) * 100)}% of active · ${formatDateKey(bookingDate)}` : "—"}
         />
         <KpiCard label="Not Booked" value={team.length - bookedCount} icon={CalendarX} tone="warning" loading={loading} hint={`${servedCount} already served`} />
       </div>
@@ -176,59 +251,86 @@ export function SupervisorBookingView() {
       <Card>
         <CardHeader
           title={isAdmin ? "All Active Employees" : "My Active Team"}
-          subtitle={`Booking date ${dateKey || "—"} (IST)`}
+          subtitle={`Booking date ${bookingDate} (IST)`}
           icon={CalendarCheck}
           actions={
             <>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search employee…"
-                  className={cn(inputClass, "w-56 pl-8")}
-                />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search employee…" className={cn(inputClass, "w-56 pl-8")} />
               </div>
-              <Button variant="secondary" size="md" icon={RefreshCw} onClick={load} disabled={loading}>
+              <Button variant="secondary" icon={RefreshCw} onClick={load} disabled={loading}>
                 Refresh
-              </Button>
-              <Button
-                variant="primary"
-                icon={CalendarPlus}
-                onClick={bookAll}
-                loading={bulkLoading}
-                disabled={!canEditBookings || loading || pendingToBook === 0}
-              >
-                Book all ({pendingToBook})
               </Button>
             </>
           }
         />
+
+        {/* Selection toolbar */}
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-canvas/60 px-5 py-2.5">
+          <label className={cn("flex items-center gap-2 text-sm font-medium", canEdit ? "text-zinc-800" : "text-slate-400")}>
+            <input
+              type="checkbox"
+              checked={allChecked}
+              onChange={toggleAll}
+              disabled={!canEdit || loading || selectable.length === 0}
+              className="h-4 w-4 accent-[#7C3AED]"
+            />
+            Select all{query ? " (filtered)" : ""}
+          </label>
+          <span className="text-xs text-slate-500">{selectedVisible.length} selected</span>
+          <div className="ml-auto flex gap-2">
+            <Button size="sm" icon={CalendarPlus} onClick={() => applyBulk("book")} loading={bulk === "book"} disabled={!canEdit || !toBook.length || bulk !== null}>
+              Book selected ({toBook.length})
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={CalendarX}
+              onClick={() => applyBulk("cancel")}
+              loading={bulk === "cancel"}
+              disabled={!canEdit || !toCancel.length || bulk !== null}
+              className="text-rose-600 hover:bg-rose-50"
+            >
+              Cancel selected ({toCancel.length})
+            </Button>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-line bg-canvas">
               <tr>
+                <th className={cn(th, "w-10 pr-0")}>
+                  <input
+                    ref={headerBox}
+                    type="checkbox"
+                    checked={allChecked}
+                    onChange={toggleAll}
+                    disabled={!canEdit || loading || selectable.length === 0}
+                    className="h-4 w-4 accent-[#7C3AED]"
+                    aria-label="Select all employees"
+                  />
+                </th>
                 <th className={th}>Emp ID</th>
                 <th className={th}>Name</th>
                 <th className={th}>Department</th>
                 <th className={th}>Shift</th>
                 {isAdmin && <th className={th}>Supervisor</th>}
-                <th className={th}>Today</th>
+                <th className={th}>Status</th>
                 <th className={cn(th, "text-right")}>Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <SkeletonRows rows={6} cols={isAdmin ? 7 : 6} />
+                <SkeletonRows rows={6} cols={isAdmin ? 8 : 7} />
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <EmptyState
                       icon={Users}
                       title={query ? "No matching employees" : "No active employees"}
-                      description={
-                        query ? "Try a different search." : isAdmin ? "Add employees from Admin Roster." : "No active employees are assigned to you."
-                      }
+                      description={query ? "Try a different search." : isAdmin ? "Add employees from Admin Roster." : "No active employees are assigned to you."}
                     />
                   </td>
                 </tr>
@@ -237,8 +339,19 @@ export function SupervisorBookingView() {
                   const b = bookings[emp.emp_id];
                   const isBooked = !!b?.booked;
                   const busy = pending.has(emp.emp_id);
+                  const checked = selected.has(emp.emp_id);
                   return (
-                    <tr key={emp.emp_id} className="border-b border-line last:border-0 hover:bg-slate-50/60">
+                    <tr key={emp.emp_id} className={cn("border-b border-line last:border-0 hover:bg-slate-50/60", checked && "bg-primary-soft/40")}>
+                      <td className={cn(td, "w-10 pr-0")}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleOne(emp.emp_id)}
+                          disabled={!canEdit || !!b?.served}
+                          className="h-4 w-4 accent-[#7C3AED]"
+                          aria-label={`Select ${emp.full_name}`}
+                        />
+                      </td>
                       <td className={cn(td, "font-mono text-xs font-semibold text-zinc-900")}>{emp.emp_id}</td>
                       <td className={cn(td, "font-medium text-zinc-900")}>{emp.full_name}</td>
                       <td className={td}>{emp.department}</td>
@@ -262,12 +375,12 @@ export function SupervisorBookingView() {
                           <Button
                             size="sm"
                             variant={isBooked ? "secondary" : "primary"}
-                            icon={!canEditBookings ? Lock : isBooked ? CalendarX : CalendarPlus}
+                            icon={!canEdit ? Lock : isBooked ? CalendarX : CalendarPlus}
                             loading={busy}
-                            disabled={!canEditBookings}
+                            disabled={!canEdit || bulk !== null}
                             onClick={() => toggle(emp)}
                             className={cn("w-[118px]", isBooked && "text-rose-600 hover:bg-rose-50")}
-                            title={!canEditBookings ? "Locked after 3:00 PM IST" : undefined}
+                            title={!canEdit ? "Locked after 3:00 PM IST" : undefined}
                           >
                             {isBooked ? "Cancel Meal" : "Book Meal"}
                           </Button>
