@@ -226,7 +226,7 @@ export function DashboardView() {
                     <EmptyState
                       icon={UtensilsCrossed}
                       title={booked.length ? "No rows match this filter" : "No meals booked today"}
-                      description={booked.length ? undefined : "Bookings made before 3:00 PM IST will appear here."}
+                      description={booked.length ? undefined : "Bookings made before 11:00 PM IST will appear here."}
                     />
                   </td>
                 </tr>

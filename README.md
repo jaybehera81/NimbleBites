@@ -47,7 +47,7 @@ sees the tabs for their role; there is no role switching.
 | Role | Tabs |
 |---|---|
 | Admin | Admin Roster (import + export), Supervisor Booking (all teams, can book after cutoff), Dashboard (Food Waste, email previews, Excel export), Cafeteria Counter, Demo Cutoff Simulator |
-| Supervisor | Supervisor Booking (own team, select-all tick box, today or up to 7 days ahead; today locks at 15:00 IST), Dashboard (own team, no Food Waste) |
+| Supervisor | Supervisor Booking (own team, select-all tick box, today or up to 7 days ahead; today locks at 23:00 IST), Dashboard (own team, no Food Waste) |
 | Cafeteria | Cafeteria Counter, Dashboard (all bookings, no Food Waste) |
 
 Add real users with **Admin Roster → Import from Excel → App Users & Roles**.

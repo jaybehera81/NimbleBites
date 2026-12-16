@@ -99,7 +99,7 @@ export function SupervisorBookingView() {
       return n;
     });
 
-  const lockedToast = () => toast("danger", "Booking locked", "The 3:00 PM IST cutoff has passed for today. Only Admin can override.");
+  const lockedToast = () => toast("danger", "Booking locked", "The 11:00 PM IST cutoff has passed for today. Only Admin can override.");
 
   const toggle = async (emp: Employee) => {
     if (!canEdit) return lockedToast();
@@ -206,10 +206,10 @@ export function SupervisorBookingView() {
         <div className="min-w-0 flex-1">
           <p className={cn("text-sm font-semibold", dayLocked ? "text-rose-800" : "text-emerald-800")}>
             {dayLocked
-              ? "Booking Locked — 3:00 PM IST cutoff has passed for today"
+              ? "Booking Locked — 11:00 PM IST cutoff has passed for today"
               : isToday
-                ? "Booking Open — closes at 3:00 PM IST today"
-                : `Advance booking Open for ${formatDateKey(bookingDate)} — closes 3:00 PM IST that day`}
+                ? "Booking Open — closes at 11:00 PM IST today"
+                : `Advance booking Open for ${formatDateKey(bookingDate)} — closes 11:00 PM IST that day`}
           </p>
           <p className={cn("text-xs", dayLocked ? "text-rose-700" : "text-emerald-700")}>
             <Clock className="mr-1 inline h-3 w-3" />
@@ -380,7 +380,7 @@ export function SupervisorBookingView() {
                             disabled={!canEdit || bulk !== null}
                             onClick={() => toggle(emp)}
                             className={cn("w-[118px]", isBooked && "text-rose-600 hover:bg-rose-50")}
-                            title={!canEdit ? "Locked after 3:00 PM IST" : undefined}
+                            title={!canEdit ? "Locked after 11:00 PM IST" : undefined}
                           >
                             {isBooked ? "Cancel Meal" : "Book Meal"}
                           </Button>

@@ -23,7 +23,7 @@ export const TABS: TabDef[] = [
     id: "booking",
     href: "/booking",
     label: "Supervisor Booking",
-    description: "Book or cancel today's meals before the 3:00 PM IST cutoff",
+    description: "Book or cancel today's meals before the 11:00 PM IST cutoff",
     roles: ["Admin", "Supervisor"],
   },
   {

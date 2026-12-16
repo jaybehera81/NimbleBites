@@ -163,7 +163,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (key < dateKey) return false; // past days are read-only for everyone
       if (user.role === "Admin") return true; // Admin override, any time
       if (user.role !== "Supervisor") return false;
-      return key > dateKey || !isAfterCutoff; // future days open; today until 15:00 IST
+      return key > dateKey || !isAfterCutoff; // future days open; today until 23:00 IST
     },
     [user, dateKey, isAfterCutoff]
   );

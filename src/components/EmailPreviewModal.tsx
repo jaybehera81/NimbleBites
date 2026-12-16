@@ -16,8 +16,8 @@ interface Email {
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 const TABS: { id: EmailId; time: string; label: string; icon: LucideIcon }[] = [
-  { id: "reminder", time: "14:00 IST", label: "Supervisor Reminder", icon: BellRing },
-  { id: "vendor", time: "15:00 IST", label: "Vendor Headcount", icon: Truck },
+  { id: "reminder", time: "22:00 IST", label: "Supervisor Reminder", icon: BellRing },
+  { id: "vendor", time: "23:00 IST", label: "Vendor Headcount", icon: Truck },
   { id: "waste", time: "23:30 IST", label: "Admin Food Waste Report", icon: Recycle },
 ];
 
@@ -54,11 +54,11 @@ export function EmailPreviewModal({
       const notBooked = team.filter((e) => !bookedSet.has(e.emp_id));
       return {
         to: supervisor || "(no supervisors)",
-        subject: `[NimbleBites] Reminder: meal booking closes at 3:00 PM IST today (${dateKey})`,
+        subject: `[NimbleBites] Reminder: meal booking closes at 11:00 PM IST today (${dateKey})`,
         body: [
           `Hi,`,
           ``,
-          `This is your 2:00 PM reminder. Meal booking for tonight closes at 3:00 PM IST — after that, bookings are locked.`,
+          `This is your 10:00 PM reminder. Meal booking for tonight closes at 11:00 PM IST — after that, bookings are locked.`,
           ``,
           `Your team today:`,
           `  • Active team members : ${team.length}`,
@@ -82,7 +82,7 @@ export function EmailPreviewModal({
         body: [
           `Hello Cafeteria Team,`,
           ``,
-          `Booking is now closed (3:00 PM IST cutoff). Please prepare the following for tonight's night & mid-shift service:`,
+          `Booking is now closed (11:00 PM IST cutoff). Please prepare the following for tonight's night & mid-shift service:`,
           ``,
           `    TOTAL PLATES: ${booked.length}`,
           ``,

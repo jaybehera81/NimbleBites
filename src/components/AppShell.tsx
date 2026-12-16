@@ -133,7 +133,7 @@ function SignInScreen() {
         <div>
           <p className="text-2xl font-semibold leading-snug">Book the plates you need. Serve every plate you book.</p>
           <ul className="mt-6 space-y-3 text-sm text-zinc-300">
-            <li className="flex gap-2"><CalendarCheck className="h-4 w-4 text-violet-300" /> Supervisors book before 3:00 PM IST</li>
+            <li className="flex gap-2"><CalendarCheck className="h-4 w-4 text-violet-300" /> Supervisors book before 11:00 PM IST</li>
             <li className="flex gap-2"><ScanLine className="h-4 w-4 text-violet-300" /> Cafeteria verifies by Employee ID</li>
             <li className="flex gap-2"><LayoutDashboard className="h-4 w-4 text-violet-300" /> Admin tracks food waste daily</li>
           </ul>
