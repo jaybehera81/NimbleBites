@@ -4,7 +4,7 @@ import { PLATE_COST_INR, type Booking, type Employee } from "./types";
 type Cell = { value?: string | number; fontWeight?: "bold"; backgroundColor?: string; color?: string; type?: StringConstructor | NumberConstructor };
 type Row = (Cell | null)[];
 
-const HEAD = (value: string): Cell => ({ value, fontWeight: "bold", backgroundColor: "#EDE9FE", color: "#4C1D95" });
+const HEAD = (value: string): Cell => ({ value, fontWeight: "bold", backgroundColor: "#E3F0FA", color: "#004A80" });
 const S = (value: string | null | undefined): Cell => ({ value: value ?? "", type: String });
 const N = (value: number): Cell => ({ value, type: Number });
 

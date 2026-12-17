@@ -48,8 +48,8 @@ const badgeTone: Record<Tone, string> = {
   success: "bg-success-soft text-emerald-700 ring-emerald-600/20",
   warning: "bg-warning-soft text-amber-700 ring-amber-600/20",
   danger: "bg-danger-soft text-rose-700 ring-rose-600/20",
-  info: "bg-info-soft text-blue-700 ring-blue-600/20",
-  primary: "bg-primary-soft text-violet-700 ring-violet-600/20",
+  info: "bg-info-soft text-info-ink ring-info/20",
+  primary: "bg-primary-soft text-primary-ink ring-primary/20",
   neutral: "bg-slate-100 text-slate-600 ring-slate-500/20",
 };
 
@@ -71,8 +71,8 @@ export function Badge({ tone = "neutral", children, dot }: { tone?: Tone; childr
 type Variant = "primary" | "secondary" | "success" | "danger" | "warning" | "ghost" | "info";
 
 const btnVariant: Record<Variant, string> = {
-  primary: "bg-primary text-white hover:bg-violet-700 focus-visible:ring-primary",
-  info: "bg-info text-white hover:bg-blue-700 focus-visible:ring-info",
+  primary: "bg-primary text-white hover:bg-primary-dark focus-visible:ring-primary",
+  info: "bg-info text-white hover:bg-info-ink focus-visible:ring-info",
   success: "bg-success text-white hover:bg-emerald-600 focus-visible:ring-success",
   danger: "bg-danger text-white hover:bg-rose-700 focus-visible:ring-danger",
   warning: "bg-warning text-white hover:bg-amber-600 focus-visible:ring-warning",

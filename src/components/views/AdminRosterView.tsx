@@ -188,7 +188,6 @@ export function AdminRosterView() {
       <Card>
         <CardHeader
           title={editing ? `Update / Reassign ${editing}` : "Add / Update Employee"}
-          subtitle="Saving an existing Emp ID updates it. Change the supervisor to reassign."
           icon={UserPlus}
           actions={
             isAdmin && (
@@ -328,7 +327,7 @@ export function AdminRosterView() {
                     <EmptyState
                       icon={Users}
                       title={roster.length ? "No matching employees" : "Roster is empty"}
-                      description={roster.length ? "Try a different search or filter." : "Add employees above or import an Excel sheet."}
+                      description={undefined}
                     />
                   </td>
                 </tr>

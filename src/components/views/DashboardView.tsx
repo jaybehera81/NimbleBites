@@ -7,7 +7,6 @@ import {
   CircleSlash,
   IndianRupee,
   LayoutDashboard,
-  Mail,
   RefreshCw,
   Search,
   UtensilsCrossed,
@@ -19,7 +18,6 @@ import { exportBookingsXlsx } from "@/lib/export";
 import { addDaysKey, formatDateKey, formatISTTime } from "@/lib/ist";
 import { errMsg } from "@/lib/supabase";
 import { PLATE_COST_INR, type Booking, type Employee } from "@/lib/types";
-import { EmailPreviewModal } from "../EmailPreviewModal";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorBanner, KpiCard, SkeletonRows, cn, inputClass, td, th } from "../ui";
 
 type Filter = "all" | "served" | "unavailed";
@@ -45,7 +43,6 @@ export function DashboardView() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [emailOpen, setEmailOpen] = useState(false);
 
   const load = useCallback(
     async (silent = false) => {
@@ -103,15 +100,11 @@ export function DashboardView() {
     });
   }, [booked, filter, query, isFuture]);
 
-  const scopeLabel =
-    role === "Supervisor" ? `Your team only · ${persona.email}` : role === "Cafeteria" ? "All employees · Cafeteria view" : "All employees · Admin view";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <Badge tone={role === "Supervisor" ? "info" : "primary"}>{scopeLabel}</Badge>
-        </div>
+        <div />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 rounded-lg border border-line bg-white px-2 py-1">
             <CalendarDays className="h-4 w-4 text-primary" />
@@ -135,11 +128,6 @@ export function DashboardView() {
           {isAdmin && (
             <Button variant="secondary" icon={FileDown} onClick={doExport} loading={exporting} disabled={loading}>
               Export Excel
-            </Button>
-          )}
-          {isAdmin && (
-            <Button variant="primary" icon={Mail} onClick={() => setEmailOpen(true)} disabled={loading}>
-              Preview Automated Emails
             </Button>
           )}
         </div>
@@ -174,7 +162,7 @@ export function DashboardView() {
       <Card>
         <CardHeader
           title={dateKey === todayKey ? "Today's Bookings" : `Bookings · ${formatDateKey(dateKey)}`}
-          subtitle={`${rows.length} of ${booked.length} shown · auto-refreshes every 30s`}
+          subtitle={`${rows.length} of ${booked.length}`}
           icon={LayoutDashboard}
           actions={
             <>
@@ -226,7 +214,7 @@ export function DashboardView() {
                     <EmptyState
                       icon={UtensilsCrossed}
                       title={booked.length ? "No rows match this filter" : "No meals booked today"}
-                      description={booked.length ? undefined : "Bookings made before 11:00 PM IST will appear here."}
+                      description={undefined}
                     />
                   </td>
                 </tr>
@@ -258,16 +246,6 @@ export function DashboardView() {
         </div>
       </Card>
 
-      {isAdmin && emailOpen && (
-        <EmailPreviewModal
-          open={emailOpen}
-          onClose={() => setEmailOpen(false)}
-          dateKey={dateKey}
-          bookings={bookings}
-          roster={roster}
-          onCopied={() => toast("success", "Email copied to clipboard")}
-        />
-      )}
     </div>
   );
 }

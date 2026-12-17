@@ -6,7 +6,6 @@ export interface TabDef {
   id: TabId;
   href: string;
   label: string;
-  description: string;
   roles: Role[];
 }
 
@@ -16,28 +15,24 @@ export const TABS: TabDef[] = [
     id: "roster",
     href: "/roster",
     label: "Admin Roster",
-    description: "Add, reassign, import and terminate employees",
     roles: ["Admin"],
   },
   {
     id: "booking",
     href: "/booking",
     label: "Supervisor Booking",
-    description: "Book or cancel today's meals before the 11:00 PM IST cutoff",
     roles: ["Admin", "Supervisor"],
   },
   {
     id: "dashboard",
     href: "/dashboard",
     label: "Dashboard",
-    description: "Today's bookings, service and availment",
     roles: ["Admin", "Supervisor", "Cafeteria"],
   },
   {
     id: "counter",
     href: "/counter",
     label: "Cafeteria Counter",
-    description: "Verify Employee IDs and mark meals served",
     roles: ["Admin", "Cafeteria"],
   },
 ];

@@ -127,16 +127,16 @@ export function CafeteriaCounterView() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         {/* Scanner */}
         <Card>
-          <CardHeader title="Verify & Serve" subtitle={`Scan or type an Employee ID · ${dateKey} (IST)`} icon={ScanLine} />
+          <CardHeader title="Verify & Serve" icon={ScanLine} />
           <form onSubmit={onVerify} className="space-y-4 p-5">
             <div className="flex flex-col gap-3 sm:flex-row">
               <div className="relative flex-1">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-slate-400" />
                 <input
                   ref={inputRef}
                   value={empId}
                   onChange={(e) => setEmpId(e.target.value)}
-                  placeholder="e.g. NB1001"
+                  placeholder="Employee ID"
                   autoComplete="off"
                   spellCheck={false}
                   disabled={verifying}
@@ -162,18 +162,13 @@ export function CafeteriaCounterView() {
                 </div>
                 <span className="font-mono text-[11px] opacity-70">{formatISTTime(last.at.toISOString())}</span>
               </div>
-            ) : (
-              <p className="text-xs text-slate-500">
-                Press <kbd className="rounded border border-line bg-canvas px-1 font-mono">Enter</kbd> after scanning. Termed, unbooked and
-                already-served IDs are blocked automatically.
-              </p>
-            )}
+            ) : null}
           </form>
         </Card>
 
         {/* Stats + recent scans */}
         <Card>
-          <CardHeader title="Counter Activity" subtitle="This session" icon={Clock} />
+          <CardHeader title="Counter Activity" icon={Clock} />
           <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
             {[
               ["Booked", bookedTotal, "text-primary"],
@@ -211,7 +206,7 @@ export function CafeteriaCounterView() {
       <Card>
         <CardHeader
           title="Pending / Unserved Queue"
-          subtitle={`${queue.length} booked meals waiting to be served · auto-refreshes every 20s`}
+          subtitle={`${queue.length} waiting`}
           icon={ListChecks}
           actions={
             <>

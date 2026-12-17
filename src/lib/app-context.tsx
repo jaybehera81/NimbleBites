@@ -16,9 +16,6 @@ export interface Persona {
 /** Placeholder used only while signed out (views never render then). */
 const SIGNED_OUT: Persona = { email: "", name: "", role: "Cafeteria" };
 
-// ------------------------------------------------------------------ cutoff
-export type CutoffMode = "auto" | "before" | "after";
-
 // ------------------------------------------------------------------ toasts
 export type ToastTone = "success" | "warning" | "danger" | "info";
 export interface Toast {
@@ -39,13 +36,11 @@ interface AppContextValue {
   /** All rows of app_roles (used by Admin screens). */
   personas: Persona[];
   refreshPersonas: () => Promise<void>;
-  cutoffMode: CutoffMode;
-  setCutoffMode: (m: CutoffMode) => void;
   /** Live IST clock (null until mounted on the client). */
   ist: ISTInfo | null;
   /** booking_date_key for today in IST. */
   dateKey: string;
-  /** Effective cutoff state for TODAY (respects the demo simulator). */
+  /** Has today's IST booking cutoff passed? */
   isAfterCutoff: boolean;
   /** Can the current user book/cancel meals for the given date? */
   canEditDate: (key: string) => boolean;
@@ -57,7 +52,6 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const LS_SESSION = "nimblebites.session";
-const LS_CUTOFF = "nimblebites.cutoffMode";
 
 const toPersona = (r: AppRole): Persona => ({ email: r.user_email.toLowerCase(), name: r.full_name, role: r.role });
 
@@ -65,7 +59,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<Persona | null>(null);
   const [personas, setPersonas] = useState<Persona[]>([]);
-  const [cutoffMode, setCutoffModeState] = useState<CutoffMode>("auto");
   const [ist, setIst] = useState<ISTInfo | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -78,8 +71,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       localStorage.removeItem(LS_SESSION);
     }
-    const savedMode = localStorage.getItem(LS_CUTOFF) as CutoffMode | null;
-    if (savedMode === "auto" || savedMode === "before" || savedMode === "after") setCutoffModeState(savedMode);
+    localStorage.removeItem("nimblebites.cutoffMode"); // old demo setting
     setIst(getIST());
     setReady(true);
     const t = setInterval(() => setIst(getIST()), 1000);
@@ -135,11 +127,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPersonas([]);
   }, []);
 
-  const setCutoffMode = useCallback((m: CutoffMode) => {
-    setCutoffModeState(m);
-    localStorage.setItem(LS_CUTOFF, m);
-  }, []);
-
   const dismissToast = useCallback((id: number) => {
     setToasts((ts) => ts.filter((t) => t.id !== id));
   }, []);
@@ -154,8 +141,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const dateKey = ist?.dateKey ?? "";
-  const isAfterCutoff =
-    cutoffMode === "after" ? true : cutoffMode === "before" ? false : ist ? isPastCutoff(ist) : false;
+  const isAfterCutoff = ist ? isPastCutoff(ist) : false;
 
   const canEditDate = useCallback(
     (key: string) => {
@@ -163,7 +149,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (key < dateKey) return false; // past days are read-only for everyone
       if (user.role === "Admin") return true; // Admin override, any time
       if (user.role !== "Supervisor") return false;
-      return key > dateKey || !isAfterCutoff; // future days open; today until 23:00 IST
+      return key > dateKey || !isAfterCutoff; // future days open; today until the cutoff
     },
     [user, dateKey, isAfterCutoff]
   );
@@ -177,8 +163,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signOut,
       personas,
       refreshPersonas,
-      cutoffMode,
-      setCutoffMode,
       ist,
       dateKey,
       isAfterCutoff,
@@ -187,7 +171,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast,
       dismissToast,
     }),
-    [ready, user, signIn, signOut, personas, refreshPersonas, cutoffMode, setCutoffMode, ist, dateKey, isAfterCutoff, canEditDate, toasts, toast, dismissToast]
+    [ready, user, signIn, signOut, personas, refreshPersonas, ist, dateKey, isAfterCutoff, canEditDate, toasts, toast, dismissToast]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

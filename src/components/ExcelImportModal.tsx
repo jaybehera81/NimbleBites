@@ -6,6 +6,7 @@ import { useApp } from "@/lib/app-context";
 import { upsertAppRolesBulk, upsertEmployeesBulk } from "@/lib/data";
 import { errMsg } from "@/lib/supabase";
 import { ROLES, type AppRole, type Employee, type Role, type ShiftType, type EmploymentStatus } from "@/lib/types";
+import { cellToString, downloadCsv, mapHeaders as findHeaders, readSheet } from "@/lib/sheet";
 import { Badge, Button, Modal, cn, td, th } from "./ui";
 
 type Mode = "employees" | "users";
@@ -47,74 +48,7 @@ const TEMPLATES: Record<Mode, string> = {
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-function cellToString(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  return String(v).trim();
-}
-
-/** Minimal RFC-4180 CSV parser (quoted fields, escaped quotes, CRLF). */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  const src = text.replace(/^﻿/, "");
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (inQuotes) {
-      if (c === '"' && src[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') inQuotes = false;
-      else field += c;
-    } else if (c === '"') inQuotes = true;
-    else if (c === ",") {
-      row.push(field);
-      field = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && src[i + 1] === "\n") i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += c;
-  }
-  if (field || row.length) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
-}
-
-async function readSheet(file: File): Promise<string[][]> {
-  const name = file.name.toLowerCase();
-  if (name.endsWith(".csv")) return parseCsv(await file.text());
-  if (name.endsWith(".xlsx")) {
-    const { default: readXlsxFile } = await import("read-excel-file");
-    const rows = await readXlsxFile(file);
-    return rows.map((r) => r.map(cellToString));
-  }
-  throw new Error("Unsupported file type. Please upload .xlsx or .csv (re-save old .xls files as .xlsx).");
-}
-
-/** Locate the header row (first 10 rows) and map each required column to an index. */
-function mapHeaders(rows: string[][], columns: readonly string[]) {
-  for (let r = 0; r < Math.min(rows.length, 10); r++) {
-    const headers = rows[r].map((h) => norm(cellToString(h)));
-    const map: Record<string, number> = {};
-    for (const col of columns) {
-      const candidates = [norm(col), ...(ALIASES[col] ?? [])];
-      const idx = headers.findIndex((h) => candidates.includes(h));
-      if (idx !== -1) map[col] = idx;
-    }
-    const required = columns.filter((c) => c !== "employment_status" && c !== "shift_type");
-    if (required.every((c) => c in map)) return { headerRow: r, map };
-  }
-  return null;
-}
+const OPTIONAL = ["employment_status", "shift_type"];
 
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
@@ -187,7 +121,7 @@ export function ExcelImportModal({
     try {
       const sheet = await readSheet(file);
       const columns = mode === "employees" ? EMP_COLUMNS : USER_COLUMNS;
-      const found = mapHeaders(sheet, columns);
+      const found = findHeaders(sheet, columns, ALIASES, columns.filter((c) => !OPTIONAL.includes(c)));
       if (!found) {
         throw new Error(
           `Could not find the header row. Required columns: ${columns
@@ -303,7 +237,6 @@ export function ExcelImportModal({
       onClose={importing ? () => undefined : onClose}
       size="xl"
       title="Import from Excel"
-      subtitle="Bulk add or update records from an .xlsx or .csv file. Existing IDs / emails are updated."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={importing}>

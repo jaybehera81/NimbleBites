@@ -1,31 +1,35 @@
 "use client";
 
-import { CalendarCheck, CalendarDays, CalendarPlus, CalendarX, Clock, Lock, RefreshCw, Search, ShieldCheck, Unlock, Users } from "lucide-react";
+import { CalendarCheck, CalendarDays, CalendarPlus, CalendarX, CalendarOff, Lock, RefreshCw, Search, Unlock, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/lib/app-context";
-import { fetchBookings, fetchRoster, setBooking } from "@/lib/data";
-import { addDaysKey, formatDateKey, timeToCutoff } from "@/lib/ist";
+import { deleteLeave, fetchBookings, fetchLeaves, fetchRoster, isMissingTable, setBooking } from "@/lib/data";
+import { CUTOFF_LABEL, addDaysKey, formatDateKey, timeToCutoff } from "@/lib/ist";
 import { errMsg } from "@/lib/supabase";
 import type { Booking, Employee } from "@/lib/types";
+import { LeaveImportModal } from "../LeaveImportModal";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorBanner, KpiCard, SkeletonRows, cn, inputClass, td, th } from "../ui";
 
 /** How many days ahead a booking can be made. */
 const MAX_DAYS_AHEAD = 7;
 
 export function SupervisorBookingView() {
-  const { persona, dateKey: todayKey, ist, isAfterCutoff, canEditDate, cutoffMode, toast } = useApp();
+  const { persona, dateKey: todayKey, ist, isAfterCutoff, canEditDate, toast } = useApp();
   const isAdmin = persona.role === "Admin";
   const scopeEmail = isAdmin ? undefined : persona.email;
 
   const [bookingDate, setBookingDate] = useState(todayKey);
   const [team, setTeam] = useState<Employee[]>([]);
   const [bookings, setBookings] = useState<Record<string, Booking>>({});
+  const [leaveIds, setLeaveIds] = useState<Set<string>>(new Set());
+  const [leavesReady, setLeavesReady] = useState(true); // false until leaves.sql has been run
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"book" | "cancel" | null>(null);
   const [query, setQuery] = useState("");
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const headerBox = useRef<HTMLInputElement>(null);
 
   // Follow "today" once the clock is ready (and across midnight).
@@ -51,6 +55,15 @@ export function SupervisorBookingView() {
       ]);
       setTeam(roster);
       setBookings(Object.fromEntries(booked.map((b) => [b.emp_id, b])));
+      try {
+        const leaves = await fetchLeaves(bookingDate, bookingDate, { supervisorEmail: scopeEmail });
+        setLeaveIds(new Set(leaves.map((l) => l.emp_id)));
+        setLeavesReady(true);
+      } catch (e) {
+        if (!isMissingTable(e)) throw e;
+        setLeaveIds(new Set());
+        setLeavesReady(false);
+      }
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -62,8 +75,10 @@ export function SupervisorBookingView() {
     load();
   }, [load]);
 
+  const onLeave = (id: string) => leaveIds.has(id);
+  const leaveCount = team.filter((e) => onLeave(e.emp_id)).length;
   const bookedCount = team.filter((e) => bookings[e.emp_id]?.booked).length;
-  const servedCount = team.filter((e) => bookings[e.emp_id]?.served).length;
+  const notBooked = team.filter((e) => !bookings[e.emp_id]?.booked && !onLeave(e.emp_id)).length;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,8 +86,11 @@ export function SupervisorBookingView() {
     return team.filter((e) => [e.emp_id, e.full_name, e.department, e.supervisor_email].some((v) => v.toLowerCase().includes(q)));
   }, [team, query]);
 
-  // Rows that can be ticked: not already served.
-  const selectable = useMemo(() => filtered.filter((e) => !bookings[e.emp_id]?.served), [filtered, bookings]);
+  // Rows that can be ticked: not served and not on leave.
+  const selectable = useMemo(
+    () => filtered.filter((e) => !bookings[e.emp_id]?.served && !leaveIds.has(e.emp_id)),
+    [filtered, bookings, leaveIds]
+  );
   const selectedVisible = selectable.filter((e) => selected.has(e.emp_id));
   const allChecked = selectable.length > 0 && selectedVisible.length === selectable.length;
   const someChecked = selectedVisible.length > 0 && !allChecked;
@@ -99,21 +117,19 @@ export function SupervisorBookingView() {
       return n;
     });
 
-  const lockedToast = () => toast("danger", "Booking locked", "The 11:00 PM IST cutoff has passed for today. Only Admin can override.");
+  const lockedToast = () => toast("danger", "Booking locked", `Cutoff ${CUTOFF_LABEL} has passed.`);
 
   const toggle = async (emp: Employee) => {
     if (!canEdit) return lockedToast();
     const current = bookings[emp.emp_id];
     const nextBooked = !current?.booked;
-    if (!nextBooked && current?.served) {
-      toast("warning", "Cannot cancel", `${emp.full_name}'s meal has already been served.`);
-      return;
-    }
+    if (!nextBooked && current?.served) return toast("warning", "Already served");
+    if (nextBooked && onLeave(emp.emp_id)) return toast("warning", "On leave", emp.full_name);
     markPending([emp.emp_id], true);
     try {
       const saved = await setBooking(emp, bookingDate, nextBooked);
       setBookings((b) => ({ ...b, [emp.emp_id]: saved }));
-      toast(nextBooked ? "success" : "info", nextBooked ? "Meal booked" : "Meal cancelled", `${emp.full_name} · ${formatDateKey(bookingDate)}`);
+      toast(nextBooked ? "success" : "info", nextBooked ? "Booked" : "Cancelled", emp.full_name);
     } catch (e) {
       toast("danger", "Could not update booking", errMsg(e));
     } finally {
@@ -132,7 +148,6 @@ export function SupervisorBookingView() {
     );
     let ok = 0;
     let fail = 0;
-    // Small batches keep it fast without flooding Supabase.
     for (let i = 0; i < targets.length; i += 10) {
       await Promise.all(
         targets.slice(i, i + 10).map(async (emp) => {
@@ -151,18 +166,34 @@ export function SupervisorBookingView() {
     setBulk(null);
     setSelected(new Set());
     const verb = mode === "book" ? "Booked" : "Cancelled";
-    if (fail) toast("warning", `${verb} ${ok}, ${fail} failed`, "Select the remaining rows and try again.");
-    else toast("success", `${verb} ${ok} meal${ok === 1 ? "" : "s"}`, formatDateKey(bookingDate));
+    if (fail) toast("warning", `${verb} ${ok}, ${fail} failed`);
+    else toast("success", `${verb} ${ok}`);
+  };
+
+  const removeLeave = async (emp: Employee) => {
+    markPending([emp.emp_id], true);
+    try {
+      await deleteLeave(emp.emp_id, bookingDate);
+      setLeaveIds((s) => {
+        const n = new Set(s);
+        n.delete(emp.emp_id);
+        return n;
+      });
+      toast("info", "Leave removed", emp.full_name);
+    } catch (e) {
+      toast("danger", "Could not remove leave", errMsg(e));
+    } finally {
+      markPending([emp.emp_id], false);
+    }
   };
 
   const countdown = ist ? timeToCutoff(ist) : null;
 
   return (
     <div className="space-y-6">
-      {/* Date picker */}
-      <Card className="flex flex-wrap items-center gap-3 px-5 py-4">
+      {/* Date + cutoff status */}
+      <Card className="flex flex-wrap items-center gap-3 px-5 py-3">
         <CalendarDays className="h-5 w-5 text-primary" />
-        <span className="text-sm font-medium text-zinc-800">Booking for</span>
         <div className="flex rounded-lg border border-line bg-canvas p-0.5">
           {[
             [todayKey, "Today"],
@@ -186,87 +217,66 @@ export function SupervisorBookingView() {
           min={todayKey}
           max={maxKey}
           onChange={(e) => e.target.value && setBookingDate(e.target.value)}
-          className={cn(inputClass, "w-auto")}
+          className={inputClass.replace("w-full", "w-auto")}
           aria-label="Booking date"
         />
         <span className="text-sm font-semibold text-zinc-900">{formatDateKey(bookingDate)}</span>
-        <span className="text-xs text-slate-400">Up to {MAX_DAYS_AHEAD} days ahead</span>
+        <span
+          className={cn(
+            "ml-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+            dayLocked ? "bg-danger-soft text-rose-700" : "bg-success-soft text-emerald-700"
+          )}
+        >
+          {dayLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+          {dayLocked
+            ? isAdmin
+              ? "Locked · Admin override"
+              : "Locked"
+            : isToday
+              ? `Open till ${CUTOFF_LABEL}${countdown ? ` · ${countdown} left` : ""}`
+              : "Open"}
+        </span>
       </Card>
 
-      {/* Cutoff banner */}
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-4 rounded-xl border px-5 py-4",
-          dayLocked ? "border-rose-200 bg-danger-soft" : "border-emerald-200 bg-success-soft"
-        )}
-      >
-        <div className={cn("flex h-10 w-10 items-center justify-center rounded-full text-white", dayLocked ? "bg-danger" : "bg-success")}>
-          {dayLocked ? <Lock className="h-5 w-5" /> : <Unlock className="h-5 w-5" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className={cn("text-sm font-semibold", dayLocked ? "text-rose-800" : "text-emerald-800")}>
-            {dayLocked
-              ? "Booking Locked — 11:00 PM IST cutoff has passed for today"
-              : isToday
-                ? "Booking Open — closes at 11:00 PM IST today"
-                : `Advance booking Open for ${formatDateKey(bookingDate)} — closes 11:00 PM IST that day`}
-          </p>
-          <p className={cn("text-xs", dayLocked ? "text-rose-700" : "text-emerald-700")}>
-            <Clock className="mr-1 inline h-3 w-3" />
-            Now {ist ? `${ist.dateLabel} · ${ist.timeLabel} IST` : "—"}
-            {isToday && !dayLocked && countdown && cutoffMode === "auto" && ` · ${countdown} left`}
-            {isToday && cutoffMode !== "auto" && " · Simulated by Demo Cutoff Simulator"}
-          </p>
-        </div>
-        {isAdmin && dayLocked && (
-          <Badge tone="primary">
-            <ShieldCheck className="h-3 w-3" /> Admin override active
-          </Badge>
-        )}
-      </div>
-
-      {/* Summary */}
       <div className="grid gap-4 sm:grid-cols-3">
+        <KpiCard label={isAdmin ? "Active Employees" : "Team Active"} value={team.length} icon={Users} tone="info" loading={loading} />
+        <KpiCard label="Booked" value={bookedCount} icon={CalendarCheck} tone="primary" loading={loading} />
         <KpiCard
-          label={isAdmin ? "Active Employees" : "Team Active"}
-          value={team.length}
-          icon={Users}
-          tone="info"
+          label="Not Booked"
+          value={notBooked}
+          icon={CalendarX}
+          tone="warning"
           loading={loading}
-          hint={isAdmin ? "All supervisors" : persona.email}
+          hint={leaveCount ? `${leaveCount} on leave` : undefined}
         />
-        <KpiCard
-          label={isToday ? "Booked Today" : "Booked"}
-          value={bookedCount}
-          icon={CalendarCheck}
-          tone="primary"
-          loading={loading}
-          hint={team.length ? `${Math.round((bookedCount / team.length) * 100)}% of active · ${formatDateKey(bookingDate)}` : "—"}
-        />
-        <KpiCard label="Not Booked" value={team.length - bookedCount} icon={CalendarX} tone="warning" loading={loading} hint={`${servedCount} already served`} />
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
       <Card>
         <CardHeader
-          title={isAdmin ? "All Active Employees" : "My Active Team"}
-          subtitle={`Booking date ${bookingDate} (IST)`}
+          title={isAdmin ? "All Active Employees" : "My Team"}
           icon={CalendarCheck}
           actions={
             <>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search employee…" className={cn(inputClass, "w-56 pl-8")} />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className={cn(inputClass, "w-48 pl-8")} />
               </div>
-              <Button variant="secondary" icon={RefreshCw} onClick={load} disabled={loading}>
-                Refresh
+              <Button
+                variant="secondary"
+                icon={CalendarOff}
+                onClick={() => setLeaveOpen(true)}
+                disabled={loading || !leavesReady}
+                title={leavesReady ? undefined : "Run supabase/leaves.sql in Supabase first"}
+              >
+                Import leave
               </Button>
+              <Button variant="ghost" icon={RefreshCw} onClick={load} disabled={loading} aria-label="Refresh" title="Refresh" />
             </>
           }
         />
 
-        {/* Selection toolbar */}
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-canvas/60 px-5 py-2.5">
           <label className={cn("flex items-center gap-2 text-sm font-medium", canEdit ? "text-zinc-800" : "text-slate-400")}>
             <input
@@ -274,14 +284,14 @@ export function SupervisorBookingView() {
               checked={allChecked}
               onChange={toggleAll}
               disabled={!canEdit || loading || selectable.length === 0}
-              className="h-4 w-4 accent-[#7C3AED]"
+              className="h-4 w-4 accent-[#0069B4]"
             />
-            Select all{query ? " (filtered)" : ""}
+            Select all
           </label>
-          <span className="text-xs text-slate-500">{selectedVisible.length} selected</span>
+          {selectedVisible.length > 0 && <span className="text-xs text-slate-500">{selectedVisible.length} selected</span>}
           <div className="ml-auto flex gap-2">
             <Button size="sm" icon={CalendarPlus} onClick={() => applyBulk("book")} loading={bulk === "book"} disabled={!canEdit || !toBook.length || bulk !== null}>
-              Book selected ({toBook.length})
+              Book ({toBook.length})
             </Button>
             <Button
               size="sm"
@@ -292,7 +302,7 @@ export function SupervisorBookingView() {
               disabled={!canEdit || !toCancel.length || bulk !== null}
               className="text-rose-600 hover:bg-rose-50"
             >
-              Cancel selected ({toCancel.length})
+              Cancel ({toCancel.length})
             </Button>
           </div>
         </div>
@@ -308,7 +318,7 @@ export function SupervisorBookingView() {
                     checked={allChecked}
                     onChange={toggleAll}
                     disabled={!canEdit || loading || selectable.length === 0}
-                    className="h-4 w-4 accent-[#7C3AED]"
+                    className="h-4 w-4 accent-[#0069B4]"
                     aria-label="Select all employees"
                   />
                 </th>
@@ -327,28 +337,28 @@ export function SupervisorBookingView() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8}>
-                    <EmptyState
-                      icon={Users}
-                      title={query ? "No matching employees" : "No active employees"}
-                      description={query ? "Try a different search." : isAdmin ? "Add employees from Admin Roster." : "No active employees are assigned to you."}
-                    />
+                    <EmptyState icon={Users} title={query ? "No matches" : "No active employees"} />
                   </td>
                 </tr>
               ) : (
                 filtered.map((emp) => {
                   const b = bookings[emp.emp_id];
                   const isBooked = !!b?.booked;
+                  const leave = onLeave(emp.emp_id);
                   const busy = pending.has(emp.emp_id);
                   const checked = selected.has(emp.emp_id);
                   return (
-                    <tr key={emp.emp_id} className={cn("border-b border-line last:border-0 hover:bg-slate-50/60", checked && "bg-primary-soft/40")}>
+                    <tr
+                      key={emp.emp_id}
+                      className={cn("border-b border-line last:border-0 hover:bg-slate-50/60", checked && "bg-primary-soft/50", leave && "bg-amber-50/40")}
+                    >
                       <td className={cn(td, "w-10 pr-0")}>
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleOne(emp.emp_id)}
-                          disabled={!canEdit || !!b?.served}
-                          className="h-4 w-4 accent-[#7C3AED]"
+                          disabled={!canEdit || !!b?.served || leave}
+                          className="h-4 w-4 accent-[#0069B4]"
                           aria-label={`Select ${emp.full_name}`}
                         />
                       </td>
@@ -362,6 +372,19 @@ export function SupervisorBookingView() {
                       <td className={td}>
                         {b?.served ? (
                           <Badge tone="success" dot>Served</Badge>
+                        ) : leave ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Badge tone="warning" dot>On leave</Badge>
+                            <button
+                              onClick={() => removeLeave(emp)}
+                              disabled={busy}
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+                              aria-label={`Remove leave for ${emp.full_name}`}
+                              title="Remove leave"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </span>
                         ) : isBooked ? (
                           <Badge tone="primary" dot>Booked</Badge>
                         ) : (
@@ -369,7 +392,7 @@ export function SupervisorBookingView() {
                         )}
                       </td>
                       <td className={cn(td, "text-right")}>
-                        {b?.served ? (
+                        {b?.served || leave ? (
                           <span className="text-xs text-slate-400">—</span>
                         ) : (
                           <Button
@@ -379,10 +402,9 @@ export function SupervisorBookingView() {
                             loading={busy}
                             disabled={!canEdit || bulk !== null}
                             onClick={() => toggle(emp)}
-                            className={cn("w-[118px]", isBooked && "text-rose-600 hover:bg-rose-50")}
-                            title={!canEdit ? "Locked after 11:00 PM IST" : undefined}
+                            className={cn("w-[96px]", isBooked && "text-rose-600 hover:bg-rose-50")}
                           >
-                            {isBooked ? "Cancel Meal" : "Book Meal"}
+                            {isBooked ? "Cancel" : "Book"}
                           </Button>
                         )}
                       </td>
@@ -394,6 +416,17 @@ export function SupervisorBookingView() {
           </table>
         </div>
       </Card>
+
+      {leaveOpen && (
+        <LeaveImportModal
+          open={leaveOpen}
+          onClose={() => setLeaveOpen(false)}
+          team={team}
+          todayKey={todayKey}
+          onImported={load}
+        />
+      )}
     </div>
   );
 }
+

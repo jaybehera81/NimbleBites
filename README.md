@@ -39,6 +39,13 @@ validated and previewed before anything is written. Existing IDs/emails are upda
 ones inserted, and rows with errors are skipped. Imported app users can sign
 in straight away. Download a template from inside the dialog.
 
+## Leave tracker
+
+Run [`supabase/leaves.sql`](supabase/leaves.sql) once to create `employee_leaves`.
+On **Supervisor Booking → Import leave**, upload `.xlsx`/`.csv` with `emp_id, emp_name, leave_date`
+(one row per day, today to 7 days ahead). Leave days show **On leave**, can't be booked, and
+any unserved booking on those days is cancelled. Click × on the badge to remove a leave.
+
 ## Sign-in and roles
 
 Users sign in with their work email, which must exist in `app_roles`. Each user only
@@ -46,8 +53,8 @@ sees the tabs for their role; there is no role switching.
 
 | Role | Tabs |
 |---|---|
-| Admin | Admin Roster (import + export), Supervisor Booking (all teams, can book after cutoff), Dashboard (Food Waste, email previews, Excel export), Cafeteria Counter, Demo Cutoff Simulator |
-| Supervisor | Supervisor Booking (own team, select-all tick box, today or up to 7 days ahead; today locks at 23:00 IST), Dashboard (own team, no Food Waste) |
+| Admin | Admin Roster (import + export), Supervisor Booking (all teams, can book after cutoff), Dashboard (Food Waste, Excel export), Cafeteria Counter |
+| Supervisor | Supervisor Booking (own team, select-all, today or up to 7 days ahead, leave import; today locks at 11:00 PM IST), Dashboard (own team, no Food Waste) |
 | Cafeteria | Cafeteria Counter, Dashboard (all bookings, no Food Waste) |
 
 Add real users with **Admin Roster → Import from Excel → App Users & Roles**.

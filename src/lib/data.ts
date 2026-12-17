@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import type { AppRole, Booking, Employee, EmploymentStatus } from "./types";
+import type { AppRole, Booking, Employee, EmploymentStatus, Leave } from "./types";
 
 const PAGE = 1000; // PostgREST default max rows per request
 
@@ -125,6 +125,9 @@ export async function fetchBookings(dateKey: string, opts: { supervisorEmail?: s
 
 /** Book (true) or cancel (false) today's meal. `served` is never overwritten. */
 export async function setBooking(emp: Employee, dateKey: string, booked: boolean): Promise<Booking> {
+  if (booked && (await isOnLeave(emp.emp_id, dateKey))) {
+    throw new Error(`${emp.full_name} is on leave on ${dateKey}.`);
+  }
   const { data, error } = await supabase()
     .from("daily_meal_bookings")
     .upsert(
@@ -217,4 +220,74 @@ export async function findAppUser(email: string): Promise<AppRole | null> {
     .maybeSingle();
   if (error) throw error;
   return (data as AppRole) ?? null;
+}
+
+// --------------------------------------------------------------- leaves
+const LEAVE_COLS = "id, emp_id, employee_name, supervisor_email, leave_date";
+
+/** True when the employee_leaves table hasn't been created yet. */
+export function isMissingTable(e: unknown): boolean {
+  const code = (e as { code?: string })?.code;
+  return code === "PGRST205" || code === "42P01";
+}
+
+export async function fetchLeaves(fromKey: string, toKey: string, opts: { supervisorEmail?: string } = {}) {
+  return fetchAll<Leave>((from, to) => {
+    let q = supabase()
+      .from("employee_leaves")
+      .select(LEAVE_COLS)
+      .gte("leave_date", fromKey)
+      .lte("leave_date", toKey)
+      .order("leave_date")
+      .range(from, to);
+    if (opts.supervisorEmail) q = q.eq("supervisor_email", opts.supervisorEmail);
+    return q as unknown as PromiseLike<{ data: Leave[] | null; error: unknown }>;
+  });
+}
+
+export async function isOnLeave(empId: string, dateKey: string): Promise<boolean> {
+  const { data, error } = await supabase()
+    .from("employee_leaves")
+    .select("id")
+    .eq("emp_id", empId)
+    .eq("leave_date", dateKey)
+    .maybeSingle();
+  if (error) {
+    if (isMissingTable(error)) return false;
+    throw error;
+  }
+  return !!data;
+}
+
+/**
+ * Save leaves, then cancel any not-yet-served bookings on those days.
+ * Returns how many bookings were cancelled.
+ */
+export async function importLeaves(rows: Leave[]): Promise<{ saved: number; cancelled: number }> {
+  const db = supabase();
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.from("employee_leaves").upsert(rows.slice(i, i + 500), { onConflict: "emp_id,leave_date" });
+    if (error) throw error;
+  }
+  const byDate = new Map<string, string[]>();
+  rows.forEach((r) => byDate.set(r.leave_date, [...(byDate.get(r.leave_date) ?? []), r.emp_id]));
+  let cancelled = 0;
+  for (const [date, ids] of Array.from(byDate.entries())) {
+    const { data, error } = await db
+      .from("daily_meal_bookings")
+      .update({ booked: false, updated_at: new Date().toISOString() })
+      .eq("booking_date_key", date)
+      .in("emp_id", ids)
+      .eq("booked", true)
+      .eq("served", false)
+      .select("id");
+    if (error) throw error;
+    cancelled += data?.length ?? 0;
+  }
+  return { saved: rows.length, cancelled };
+}
+
+export async function deleteLeave(empId: string, dateKey: string): Promise<void> {
+  const { error } = await supabase().from("employee_leaves").delete().eq("emp_id", empId).eq("leave_date", dateKey);
+  if (error) throw error;
 }

@@ -1,6 +1,7 @@
 /** All "today" logic in NimbleBites runs on India Standard Time. */
 export const IST_TZ = "Asia/Kolkata";
 export const CUTOFF_HOUR = 23; // 11:00 PM IST hard cutoff
+export const CUTOFF_LABEL = "11:00 PM IST";
 
 export interface ISTInfo {
   /** YYYY-MM-DD in IST — used as booking_date_key */
@@ -63,7 +64,7 @@ export function isPastCutoff(info: ISTInfo): boolean {
   return info.hours >= CUTOFF_HOUR;
 }
 
-/** "2h 13m" until the 23:00 IST cutoff (or null if already past). */
+/** "2h 13m" until the IST cutoff (or null if already past). */
 export function timeToCutoff(info: ISTInfo): string | null {
   const nowSec = info.hours * 3600 + info.minutes * 60 + info.seconds;
   const diff = CUTOFF_HOUR * 3600 - nowSec;

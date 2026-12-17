@@ -35,3 +35,11 @@ export const SHIFTS: ShiftType[] = ["Night", "Mid"];
 
 /** Cost charged per booked-but-unavailed plate (₹). */
 export const PLATE_COST_INR = 120;
+
+export interface Leave {
+  id?: number;
+  emp_id: string;
+  employee_name: string;
+  supervisor_email: string;
+  leave_date: string; // YYYY-MM-DD
+}
