@@ -4,8 +4,7 @@ import { AppProvider } from "@/lib/app-context";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "NimbleBites — Night & Mid-Shift Meal Automation",
-  description: "Office night & mid-shift cafeteria meal automation and food-waste reduction.",
+  title: "NimbleBites",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

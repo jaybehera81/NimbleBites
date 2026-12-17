@@ -110,7 +110,7 @@ function SignInScreen() {
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-line bg-white p-8">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/logo.png" alt="Nimble" className="mb-8 h-9 w-auto" />
+        <img src="/brand/nimblebites.png" alt="NimbleBites" className="mb-8 h-10 w-auto" />
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-600">Work email</span>
           <input
@@ -148,7 +148,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
     <div className="flex h-full flex-col bg-sidebar text-white">
       <div className="flex items-center justify-between px-5 pb-8 pt-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/logo-white.png" alt="Nimble" className="h-7 w-auto" />
+        <img src="/brand/nimblebites-white.png" alt="NimbleBites" className="h-9 w-auto" />
         {onClose && (
           <button onClick={onClose} className="rounded p-1 text-white/60 hover:text-white" aria-label="Close menu">
             <X className="h-5 w-5" />
